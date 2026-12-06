@@ -256,7 +256,8 @@ options.DirectivesAfterRules = """
 ```
 
 Use ids 10000-99999 for your own rules. The WAF generates ids 900000, 900001, 900002, 900110 and 10000000 and up:
-set the paranoia level and thresholds with options, not with `SecAction`.
+set the paranoia level and thresholds with options, not with `SecAction` as the CRS documentation shows. A rule that
+reuses one of these ids fails the configuration with the option to set instead.
 
 ### Application plugins
 

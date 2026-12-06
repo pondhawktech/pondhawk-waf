@@ -16,6 +16,9 @@ public sealed class SecLangException(string message, string file, int line, Exce
     public string File { get; } = file;
 
     public int Line { get; } = line;
+
+    /// <summary>For a rule id that is already in use, that id; otherwise null.</summary>
+    public int? DuplicateRuleId { get; init; }
 }
 
 internal sealed class SecLangParser(WafConfig config, IConfigFileSystem fs, RegexCache regexCache)
@@ -340,7 +343,7 @@ internal sealed class SecLangParser(WafConfig config, IConfigFileSystem fs, Rege
 
         if (rule.Id != 0 && !_ids.Add(rule.Id))
         {
-            throw new SecLangException($"duplicated rule id {rule.Id}", _file, _line);
+            throw new SecLangException($"duplicated rule id {rule.Id}", _file, _line) { DuplicateRuleId = rule.Id };
         }
 
         _rules.Add(rule);
