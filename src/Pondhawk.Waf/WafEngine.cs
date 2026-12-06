@@ -226,6 +226,13 @@ public sealed class WafBuilder
             : throw new ArgumentOutOfRangeException(nameof(RegexTimeout), value, "RegexTimeout must be more than 0 and at most 10 seconds.");
     } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// Build every @rx regex in the background after the rules load (<see cref="WafEngine.Compiled"/>). False: build each
+    /// one on its first use, and <see cref="WafEngine.Compiled"/> is complete at once. The syntax of every pattern is
+    /// checked at load either way. Default true.
+    /// </summary>
+    public bool CompileRegexesAtLoad { get; set; } = true;
+
     private RegexCache Cache => _regexCache ??= new RegexCache
     {
         PreferNonBacktracking = RegexEngine == RegexEngine.NonBacktracking,
@@ -256,8 +263,29 @@ public sealed class WafBuilder
         var parser = Parser;
         var rules = parser.Finish();
         var engine = new WafEngine(Config, rules, parser.ReadsRuleCollection);
-        var cache = Cache;
-        engine.Compiled = Task.Run(cache.CompileAll);
+        if (CompileRegexesAtLoad)
+        {
+            var regexes = DeferredRegexes(rules);
+            engine.Compiled = Task.Run(() => RegexCache.CompileAll(regexes));
+        }
         return engine;
+    }
+
+    // The regexes the rules use: a rule removed after it was parsed (SecRuleRemoveById) is not here.
+    private static List<Lazy<Regex>> DeferredRegexes(IEnumerable<Rule> rules)
+    {
+        var regexes = new List<Lazy<Regex>>();
+        foreach (var top in rules)
+        {
+            for (var r = top; r is not null; r = r.Chain)
+            {
+                if (r.Operator is RxOperator rx)
+                {
+                    regexes.Add(rx.DeferredRegex);
+                }
+            }
+        }
+
+        return regexes;
     }
 }

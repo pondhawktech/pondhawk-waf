@@ -59,7 +59,7 @@ public sealed class WafOptions
 
     /// <summary>
     /// The regex engine for @rx patterns. Default <see cref="Waf.RegexEngine.NonBacktracking"/>: linear-time matching,
-    /// about 500 MB for the Core Rule Set. <see cref="Waf.RegexEngine.Backtracking"/>: about 16 MB, with a 250 ms timeout
+    /// about 535 MB for the Core Rule Set. <see cref="Waf.RegexEngine.Backtracking"/>: about 65 MB, with a 250 ms timeout
     /// per match. See the README, "Memory".
     /// </summary>
     public RegexEngine RegexEngine { get; set; }
@@ -159,9 +159,19 @@ public sealed class WafOptions
     public bool HoldResponsesInDetectionOnly { get; set; }
 
     /// <summary>
+    /// Build every @rx regex in the background after the rules load. False: build each regex on its first use, so a
+    /// regex that traffic never reaches (for example of a rule above the paranoia level) takes no memory. This lowers
+    /// typical memory, not the most: traffic that reaches every rule builds every regex those rules use. The first
+    /// request that reaches a regex waits for it to build (up to about 250 ms for the largest CRS patterns). The syntax
+    /// of every pattern is checked at load either way. Default true. See the README, "Memory".
+    /// </summary>
+    public bool CompileRegexesAtLoad { get; set; } = true;
+
+    /// <summary>
     /// After the regex automata are built (in the background, see <see cref="WafEngine.Compiled"/>), run synthetic
-    /// requests so the first real requests do not pay for building DFA states. Runs in the background; startup does not
-    /// wait. Default true.
+    /// requests so the first real requests do not pay for building DFA states. With <see cref="CompileRegexesAtLoad"/>
+    /// false, it also builds the regexes those requests reach. Runs in the background; startup does not wait. Default
+    /// true.
     /// </summary>
     public bool WarmUp { get; set; } = true;
 

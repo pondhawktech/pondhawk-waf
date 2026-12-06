@@ -126,6 +126,7 @@ public static class WafServiceCollectionExtensions
         var builder = options.RegexTimeout is { } regexTimeout
             ? new WafBuilder(fs) { RegexEngine = options.RegexEngine, RegexTimeout = regexTimeout }
             : new WafBuilder(fs) { RegexEngine = options.RegexEngine };
+        builder.CompileRegexesAtLoad = options.CompileRegexesAtLoad;
         var errorLog = loggerFactory.CreateLogger("Pondhawk.Waf.Rules");
         var auditLog = loggerFactory.CreateLogger("Pondhawk.Waf.Audit");
         builder.Config.ErrorCallback = matched => WafLog.RuleMatched(errorLog, matched.ErrorLogLine());
