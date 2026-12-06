@@ -75,6 +75,19 @@ public sealed partial class WafExclusion
             throw new ArgumentException(
                 $"Exclusion {this}: Path must start with '/' and contain only URL path characters (no query, fragment, backslash or dot segment).");
         }
+
+        // The pattern the path becomes, parsed here: a path that passes Validate must never fail the build.
+        if (Path is not null)
+        {
+            try
+            {
+                _ = new Regex(PathPattern(Path), RegexOptions.CultureInvariant);
+            }
+            catch (ArgumentException invalid)
+            {
+                throw new ArgumentException($"Exclusion {this}: Path makes an invalid pattern: {invalid.Message}", invalid);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -155,9 +168,8 @@ public sealed partial class WafExclusion
             // Match the raw request target, not the decoded REQUEST_FILENAME: decoding turns "%2F" into "/", which the
             // application does not. The chained rule refuses targets whose path the server could normalize to another
             // path: dot segments, encoded slashes, dots and backslashes.
-            var prefix = PathPrefixPattern(e.Path);
             sb.Append(CultureInfo.InvariantCulture,
-                $"SecRule REQUEST_URI_RAW \"@rx ^({prefix}(?:/[^?#]*)?)(?:[?#]|$)\" \"id:{id},phase:1,pass,nolog,t:none,t:lowercase,capture,chain,msg:'Pondhawk exclusion: {e}'\"\n");
+                $"SecRule REQUEST_URI_RAW \"@rx {PathPattern(e.Path)}\" \"id:{id},phase:1,pass,nolog,t:none,t:lowercase,capture,chain,msg:'Pondhawk exclusion: {e}'\"\n");
             sb.Append(
                 "    SecRule TX:1 \"!@rx (?:\\x5c|%5c|%2f|%2e|(?:^|/)\\.{1,2}(?:/|$))\" \"t:none,ctl:")
                 .Append(ctl).AppendLine("\"");
@@ -167,13 +179,17 @@ public sealed partial class WafExclusion
         return sb.ToString();
     }
 
+    /// <summary>The pattern a path exclusion matches the raw request target with; group 1 is its path.</summary>
+    internal static string PathPattern(string path) => $"^({PathPrefixPattern(path)}(?:/[^?#]*)?)(?:[?#]|$)";
+
+    // Each character but a letter, a digit, '_' and '/' is escaped. .NET refuses an escaped word character ("\_").
     private static string PathPrefixPattern(string path)
     {
         var trimmed = path.Length > 1 ? path.TrimEnd('/') : string.Empty;
         var sb = new StringBuilder();
         foreach (var c in trimmed.ToLowerInvariant())
         {
-            if (!char.IsAsciiLetterOrDigit(c) && c != '/')
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('_' or '/'))
             {
                 sb.Append('\\');
             }
