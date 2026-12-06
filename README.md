@@ -384,7 +384,8 @@ options.RuleFiles.Add("/etc/myapp/rules.conf");
 | `Bypass` | none | Predicate for requests that skip the WAF |
 | `UseCoreRuleSet` | `true` | Load the embedded CRS. The base configuration (body processing, limits) loads either way |
 | `RegexEngine` | `NonBacktracking` | `NonBacktracking`: linear-time matching, about 535 MB. `Backtracking`: about 65 MB, a timeout per match ([Memory](#memory)) |
-| `RegexTimeout` | 250 ms | Timeout of one backtracking match (`"00:00:00.5"` in JSON). A match that runs out of time counts as a match |
+| `RegexTimeout` | 250 ms | Timeout of one backtracking match (`"00:00:00.5"` in JSON) |
+| `RegexTimeoutAction` | `Match` | What a backtracking match that runs out of time counts as: `Match` (fail closed) or `NoMatch` (fail open) ([Memory](#memory)) |
 | `WarmUp` | `true` | After the regexes are built, run synthetic requests in the background, so the first real requests do not pay for building DFA states |
 | `HoldResponsesInDetectionOnly` | `false` | In DetectionOnly, hold inspected responses as `On` does, instead of streaming them and inspecting a copy |
 | `ReloadOnChange` | `true` | Rebuild the engine when bound configuration changes ([reload](#settings-from-appsettingsjson)) |
@@ -549,11 +550,21 @@ their regexes, so a reload or a second engine adds about 45 MB, not the regexes 
 
 Use `Backtracking` on small hosts (2 GB or less). The trade-off: a crafted input can make one match run until the
 timeout. A rule over many arguments can then cost seconds of CPU for one request; keep `ArgumentsLimit` and
-`RequestBodyNoFilesLimit` low and rate-limit clients. A match that times out counts as a match, so a slow input cannot
+`RequestBodyNoFilesLimit` low and rate-limit clients. By default a match that times out counts as a match, so a slow input cannot
 pass a rule: `On` blocks the request and `DetectionOnly` logs it. Each timeout logs a warning (event 19, category
 `Pondhawk.Waf.Rules`) with the rule id, the variable and the value length, and counts in `pondhawk.waf.regex_timeouts`.
 On normal traffic both stay at 0; if a legitimate request times out, raise `RegexTimeout`. Both engines pass the full
 CRS regression suite without a timeout.
+
+Large legitimate values can run out of time too. A JSON string of 1 MB of digits runs out of time on 932236, 932250 and
+932260, and `On` blocks it (949110). If your application accepts large free-text or base64 fields, choose one:
+
+- `NonBacktracking`, if the host has the memory.
+- `RegexTimeoutAction = NoMatch`: a match that runs out of time does not fire its rule on that value. The large value
+  passes, and so does an attack padded until the match runs out of time: this fails open for those rules. Each timeout
+  still logs event 19 and counts in `pondhawk.waf.regex_timeouts` (tag `waf.match` = `false`). It does not save the
+  time: that 1 MB request still costs about 1 s of CPU, one timeout for each rule that runs out.
+- A lower `RequestBodyNoFilesLimit`, so such values are refused before they are inspected.
 
 The JIT compiles the code of a backtracking regex on its first matches, which can take longer than the timeout. The
 WAF does this in the background after the rules load, and it retries a match that ran out of time while the JIT was

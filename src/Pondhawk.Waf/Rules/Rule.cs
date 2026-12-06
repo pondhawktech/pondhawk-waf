@@ -309,17 +309,21 @@ public sealed class Rule
                     catch (RegexMatchTimeoutException ex)
                     {
                         // A backtracking match ran out of time (after the JIT, see RxOperator): the input is built to
-                        // be slow. Count it as a match, negated or not, so a slow input cannot pass a rule, and
-                        // DetectionOnly logs it instead of failing the request. The captures of an earlier rule must
-                        // not appear as this rule's data: TX:0 is the inspected value.
-                        result = true;
-                        tx.CaptureField(0, carg);
-                        for (var i = 1; i < 10; i++)
+                        // be slow, or is large. By default count it as a match, negated or not, so a slow input cannot
+                        // pass a rule, and DetectionOnly logs it instead of failing the request. The captures of an
+                        // earlier rule must not appear as this rule's data: TX:0 is the inspected value. NoMatch (#35):
+                        // the rule does not fire on this value, negated or not.
+                        result = tx.Waf.Config.RegexTimeoutAction == RegexTimeoutAction.Match;
+                        if (result)
                         {
-                            tx.CaptureField(i, string.Empty);
+                            tx.CaptureField(0, carg);
+                            for (var i = 1; i < 10; i++)
+                            {
+                                tx.CaptureField(i, string.Empty);
+                            }
                         }
 
-                        tx.Waf.RecordRegexTimeout(new RegexTimeout(LogId, new MatchData(arg.Variable, arg.Key, carg).FullName, carg.Length, ex.MatchTimeout));
+                        tx.Waf.RecordRegexTimeout(new RegexTimeout(LogId, new MatchData(arg.Variable, arg.Key, carg).FullName, carg.Length, ex.MatchTimeout, result));
                     }
 
                     if (!result)

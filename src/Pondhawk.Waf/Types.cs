@@ -31,12 +31,26 @@ public enum RegexEngine
     Backtracking,
 }
 
-/// <summary>An @rx match that ran out of time and so counted as a match.</summary>
+/// <summary>What an @rx match that runs out of time counts as (<see cref="WafConfig.RegexTimeoutAction"/>).</summary>
+public enum RegexTimeoutAction
+{
+    /// <summary>A match, negated or not: a slow input cannot pass a rule. A legitimate large value can be blocked.</summary>
+    Match,
+
+    /// <summary>
+    /// No match, negated or not: the rule does not fire on that value. A legitimate large value passes, and so can an
+    /// attack padded to run out of time. Each timeout is still reported.
+    /// </summary>
+    NoMatch,
+}
+
+/// <summary>An @rx match that ran out of time.</summary>
 /// <param name="RuleId">The rule id (the chain's id for a chained rule).</param>
 /// <param name="Variable">The variable, e.g. ARGS:q.</param>
 /// <param name="ValueLength">Length of the inspected value, after transformations.</param>
 /// <param name="Timeout">The timeout that ran out.</param>
-public sealed record RegexTimeout(int RuleId, string Variable, int ValueLength, TimeSpan Timeout);
+/// <param name="CountedAsMatch">True when it counted as a match (<see cref="RegexTimeoutAction.Match"/>).</param>
+public sealed record RegexTimeout(int RuleId, string Variable, int ValueLength, TimeSpan Timeout, bool CountedAsMatch = true);
 
 /// <summary>SecAuditEngine.</summary>
 public enum AuditEngineMode
