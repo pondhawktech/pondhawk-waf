@@ -133,8 +133,7 @@ var address = ServerAddress(app);
 var pluginAddress = ServerAddress(pluginApp);
 
 var overrides = LoadOverrides(Path.Combine(baseDir, "coraza-overrides.yaml"));
-foreach (var (k, val) in LoadOverrides(Path.Combine(baseDir, "kestrel-overrides.yaml"))
-             .Concat(LoadOverrides(Path.Combine(baseDir, "plugin-overrides.yaml"))))
+foreach (var (k, val) in LoadOverrides(Path.Combine(baseDir, "kestrel-overrides.yaml")))
 {
     overrides[k] = val;
 }

@@ -205,6 +205,36 @@ public class EngineTests
     }
 
     [Fact]
+    public void XmlAttributesExcludeNamespaceDeclarations()
+    {
+        // As libxml2 in ModSecurity (#23): xmlns and xmlns:x are not in XML://@*; other attributes are.
+        var waf = WafEngine.FromDirectives("""
+            SecRuleEngine On
+            SecRequestBodyAccess On
+            SecRule REQUEST_HEADERS:Content-Type "xml" "id:1,phase:1,pass,nolog,ctl:requestBodyProcessor=XML"
+            SecRule XML://@* "@rx ." "id:2,phase:2,pass,log,multiMatch"
+            """);
+        const string body = """<d:searchrequest xmlns:d="DAV:" xmlns="urn:x"><d:basicsearch id="q1"/></d:searchrequest>""";
+        using var tx = Run(waf, "/", "SEARCH", body, "text/xml");
+        Assert.Equal(["q1"], tx.MatchedRules.Where(m => m.Rule.Id == 2).SelectMany(m => m.Matches).Select(r => r.Match.Value));
+    }
+
+    [Fact]
+    public void AForcedBodyVariableFillsOnlyRequestBody()
+    {
+        // As ModSecurity (#23): an unknown content type gets REQUEST_BODY, not ARGS, and no REQBODY_PROCESSOR.
+        var waf = WafEngine.FromDirectives("""
+            SecRuleEngine On
+            SecRequestBodyAccess On
+            SecAction "id:1,phase:1,pass,nolog,ctl:forceRequestBodyVariable=On"
+            """);
+        using var tx = Run(waf, "/", "POST", "a=1\nb=2", "text/plain");
+        Assert.Equal("a=1\nb=2", tx.Variables.RequestBody.Value);
+        Assert.True(tx.Variables.ArgsPost.IsEmpty);
+        Assert.Equal(string.Empty, tx.Variables.ReqbodyProcessor.Value);
+    }
+
+    [Fact]
     public void MultipartKeepsBackslashesInNamesAndFindsFiles()
     {
         var waf = WafEngine.FromDirectives("""

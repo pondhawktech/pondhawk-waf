@@ -87,16 +87,17 @@ HTTP request ─► WafMiddleware ──► Transaction ──► rules (phase 1
 | `FILES`, `FILES_NAMES`, `FILES_SIZES` keys | empty key | the part's field name, as in ModSecurity, so `FILES:avatar` selects and excludes one upload field |
 | `SecRuleUpdateTargetByTag "tag" "!VAR"` (both fields quoted) | outer quotes stripped from the whole argument | both fields parsed |
 
-Two Coraza behaviors differ from ModSecurity and are kept, because they inspect more of the request. The CRS plugins
-are tested on ModSecurity, so eight Nextcloud plugin tests have overrides in
-`tests/Pondhawk.Waf.CrsRegression/plugin-overrides.yaml`:
+Two Coraza behaviors differ from ModSecurity. Pondhawk follows ModSecurity in both (#23, decided 2026-12-06): the
+CRS plugins are tested on ModSecurity, and Coraza's behavior gave Nextcloud false positives that needed eight test
+overrides. The CRS regression suite passes either way.
 
 - **Unknown content types.** CRS rule 901340 sets `ctl:forceRequestBodyVariable=On` when no body processor is chosen
-  (for example, `text/plain` or `text/calendar`). ModSecurity then only fills `REQUEST_BODY`. Pondhawk, like Coraza,
-  also parses the body as URL-encoded, so its lines become `ARGS` that rules inspect. CRS rule 920420 rejects these
-  content types unless they are allowed.
-- **XML namespace declarations.** libxml2 does not return `xmlns` attributes for the XPath `//@*`. Pondhawk, like
-  Coraza, includes them in `XML://@*`.
+  (for example, `text/plain` or `text/calendar`). Pondhawk, like ModSecurity, then only fills `REQUEST_BODY` and
+  leaves `REQBODY_PROCESSOR` empty. Coraza also parses the body as URL-encoded, so its lines become `ARGS`. CRS rule
+  920420 rejects these content types unless they are allowed; to parse them as URL-encoded, set
+  `tx.enforce_bodyproc_urlencoded=1` (CRS rule 901350).
+- **XML namespace declarations.** libxml2 does not return `xmlns` attributes for the XPath `//@*`, and neither does
+  Pondhawk. Coraza includes them in `XML://@*`.
 
 Server-level differences from Apache (the CRS reference) are listed with reasons in
 `tests/Pondhawk.Waf.CrsRegression/kestrel-overrides.yaml`.

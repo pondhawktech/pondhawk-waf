@@ -49,8 +49,7 @@ suite (paranoia level 4, DetectionOnly), and compares the logged rule ids. Resul
 - 5,193 / 5,193 tests pass (5,088 request-side, 105 response-side). The backend implements albedo's `/reflect`.
 - 21 tests use expectations from `kestrel-overrides.yaml`: requests that Kestrel rejects (400/505) or normalizes
   before the middleware runs. Each has a reason.
-- The plugin tests (`plugin-tests/`, 459) run on a second server with every plugin loaded. 8 Nextcloud tests use
-  expectations from `plugin-overrides.yaml` (differences from ModSecurity, see DESIGN.md).
+- The plugin tests (`plugin-tests/`, 459) run on a second server with every plugin loaded, without overrides.
 - A regex timeout fails the run (`REGEX TIMEOUT`). Run with `--regex-engine backtracking` too.
 - Every value the regex prefilter rejects is checked against the regex. A prefilter that hides a match fails the
   run (`PREFILTER MISSED A MATCH`).

@@ -397,14 +397,12 @@ public sealed class Transaction : IDisposable
         }
 
         var processor = Variables.ReqbodyProcessor.Value;
-        if (ForceRequestBodyVariable)
+        if (ForceRequestBodyVariable && processor.Length == 0)
         {
-            if (processor.Length == 0)
-            {
-                processor = "URLENCODED";
-            }
-
-            Variables.ReqbodyProcessor.Set(processor);
+            // As ModSecurity (#23): fill REQUEST_BODY only, and leave REQBODY_PROCESSOR empty. Coraza parses the body as
+            // URLENCODED, which makes the lines of a text/plain or text/calendar body ARGS. CRS forces URLENCODED itself
+            // with tx.enforce_bodyproc_urlencoded=1 (rule 901350).
+            processor = "RAW";
         }
 
         if (processor.Length == 0)
