@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pondhawk.Waf.AspNetCore;
 
@@ -110,6 +111,52 @@ public class ExclusionTests
         var waf = Engine("path-meta", o => o.RemoveRule(942100, "/api/v1.0/items(1)/"));
         Assert.DoesNotContain(942100, Matches(waf, "/api/v1.0/items(1)/x?q=" + Sqli));
         Assert.Contains(942100, Matches(waf, "/api/v1x0/items(1)/x?q=" + Sqli));
+    }
+
+    [Fact]
+    public void PathExclusionWithUnderscore()
+    {
+        // #38: "_" was escaped as "\_", which .NET refuses, and the whole configuration failed to build.
+        var waf = Engine("path-underscore", o => o.RemoveRule(942100, "/admin/_framework"));
+        Assert.DoesNotContain(942100, Matches(waf, "/admin/_framework/x?q=" + Sqli));
+        Assert.Contains(942100, Matches(waf, "/admin/xframework/x?q=" + Sqli));
+    }
+
+    // Every character Validate allows in a path, one at a time, as a literal.
+    private static readonly char[] AllowedPathCharacters = Enumerable.Range(0x21, 0x5e).Select(c => (char)c)
+        .Where(c => Valid(new WafExclusion { Rule = "942100", Path = "/a" + c + "b" })).ToArray();
+
+    public static TheoryData<char> PathCharacters() => new(AllowedPathCharacters);
+
+    private static bool Valid(WafExclusion e)
+    {
+        try
+        {
+            e.Validate();
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PathCharacters))]
+    public void EveryAllowedPathCharacterIsALiteral(char c)
+    {
+        var path = ("/a" + c + "b").ToLowerInvariant();
+        var regex = new Regex(WafExclusion.PathPattern(path));
+        Assert.Matches(regex, path + "/x?q=1");
+        Assert.DoesNotMatch(regex, "/a" + (c == '~' ? '-' : '~') + "b/x?q=1");   // the character, not any
+    }
+
+    [Fact]
+    public void EveryAllowedPathCharacterBuilds()
+    {
+        var path = "/" + new string(AllowedPathCharacters.Where(c => c is not ('/' or '.')).ToArray());
+        var waf = Engine("path-every-character", o => o.RemoveRule(942100, path));
+        Assert.Contains(waf.Rules, r => r.Id == 942100);
     }
 
     [Fact]
