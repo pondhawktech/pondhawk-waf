@@ -134,7 +134,7 @@ public sealed class RegexCache
     private static readonly ConcurrentDictionary<(string Key, bool NonBacktracking, TimeSpan Timeout), Lazy<Regex>> SharedRegexes = new();
     private static readonly ConcurrentDictionary<string, Lazy<RegexPrefilter?>> SharedPrefilters = new(StringComparer.Ordinal);
 
-    // This cache's patterns: the ones CompileAll builds.
+    // This cache's patterns.
     private readonly Dictionary<string, Lazy<Regex>> _cache = new(StringComparer.Ordinal);
 
     static RegexCache()
@@ -195,17 +195,13 @@ public sealed class RegexCache
     }
 
     /// <summary>
-    /// Builds every deferred regex, in parallel. A regex in use before this reaches it is built by its user; one another
-    /// engine in the process already built is shared and costs nothing.
+    /// Builds the given deferred regexes, in parallel: those of the engine's rules, so the regex of a rule removed after it
+    /// was parsed is not built (#36). A regex in use before this reaches it is built by its user; one another engine in
+    /// the process already built is shared and costs nothing.
     /// </summary>
-    internal void CompileAll()
+    internal static void CompileAll(IEnumerable<Lazy<Regex>> regexes)
     {
-        Lazy<Regex>[] pending;
-        lock (_cache)
-        {
-            pending = [.. _cache.Values.Where(l => !l.IsValueCreated)];
-        }
-
+        Lazy<Regex>[] pending = [.. regexes.Distinct().Where(l => !l.IsValueCreated)];
         Parallel.ForEach(pending, lazy => WarmUp(lazy.Value));
     }
 
@@ -652,7 +648,7 @@ internal sealed class RxOperator(Lazy<Regex> regex, bool remapHighBytes = false,
 
     public Regex Regex => regex.Value;
 
-    /// <summary>The deferred regex, compiled when the rules are loaded (see <see cref="RegexCache.CompileAll"/>).</summary>
+    /// <summary>The deferred regex, built when the rules are loaded (see <see cref="RegexCache.CompileAll"/>) or on first use.</summary>
     internal Lazy<Regex> DeferredRegex => regex;
 
     /// <summary>Tests only: called for every value the prefilter rejects, to check that the regex does not match it.</summary>
