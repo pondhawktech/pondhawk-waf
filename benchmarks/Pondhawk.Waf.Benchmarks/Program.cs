@@ -2,7 +2,8 @@
 //   dotnet run -c Release --project benchmarks/Pondhawk.Waf.Benchmarks [scenario ...]
 // Scenarios: startup, request, profiles, largebody, largearg, response, all (default: all).
 // Diagnostics (not in all): alloc (allocation types per request), prefilter (which @rx get a prefilter),
-// regexes (construction time per pattern), chains (transformation chains of ARGS rules).
+// regexes (construction time per pattern), chains (transformation chains of ARGS rules),
+// timeoutaction (Backtracking: a 1 MB JSON argument of digits with each RegexTimeoutAction, #35).
 // Wall times vary with machine load; CPU time and allocation are steadier. Server GC: DOTNET_gcServer=1.
 using System.Diagnostics;
 using System.Globalization;
@@ -150,6 +151,43 @@ if (scenarios.Contains("regexes"))
     var par = Stopwatch.StartNew();
     Parallel.ForEach(patterns, p => new Pondhawk.Waf.Operators.RegexCache().Get(p));
     Console.WriteLine($"parallel {par.ElapsedMilliseconds} ms");
+}
+
+if (scenarios.Contains("timeoutaction"))
+{
+    // #35: a legitimate 1 MB JSON string of digits. Backtracking runs out of time on some CRS rules.
+    var json = Encoding.ASCII.GetBytes("{\"data\":\"" + string.Concat(Enumerable.Repeat("0123456789", 100_000)) + "\"}");
+    foreach (var action in new[] { RegexTimeoutAction.Match, RegexTimeoutAction.NoMatch })
+    {
+        var timeouts = new List<int>();
+        var waf = WafServiceCollectionExtensions.CreateEngine(new WafOptions
+        {
+            RuleEngine = RuleEngineMode.On,
+            RegexEngine = RegexEngine.Backtracking,
+            RegexTimeoutAction = action,
+            WarmUp = false,
+            Configure = b => b.Config.RegexTimeoutCallback = t => { lock (timeouts) { timeouts.Add(t.RuleId); } },
+        }, NullLoggerFactory.Instance);
+        waf.Compiled.Wait();
+        waf.WarmUp();
+        for (var i = 0; i < 3; i++)
+        {
+            timeouts.Clear();
+            using var tx = waf.NewTransaction();
+            tx.ProcessConnection("10.0.0.1", 5555, "10.0.0.2", 443);
+            tx.ProcessUri("/api/upload", "POST", "HTTP/1.1");
+            tx.AddRequestHeader("Host", "app.example.com");
+            tx.AddRequestHeader("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36");
+            tx.AddRequestHeader("Accept", "*/*");
+            tx.AddRequestHeader("Content-Type", "application/json");
+            tx.AddRequestHeader("Content-Length", json.Length.ToString(CultureInfo.InvariantCulture));
+            var sw = Stopwatch.StartNew();
+            var it = tx.ProcessRequestHeaders();
+            tx.WriteRequestBody(json);
+            it ??= tx.ProcessRequestBody();
+            Report($"{action} #{i + 1}", $"{(it is null ? "pass" : $"blocked by {it.RuleId}"),-16} {sw.ElapsedMilliseconds,6} ms   timeouts in {string.Join(",", timeouts.Distinct().Order())}");
+        }
+    }
 }
 
 if (Run("startup"))

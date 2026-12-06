@@ -142,10 +142,19 @@ public static class WafServiceCollectionExtensions
         var auditLog = loggerFactory.CreateLogger("Pondhawk.Waf.Audit");
         builder.Config.ErrorCallback = matched => WafLog.RuleMatched(errorLog, matched.ErrorLogLine());
         builder.Config.AuditLogWriter = new LoggerAuditLogWriter(auditLog);
+        builder.Config.RegexTimeoutAction = options.RegexTimeoutAction;
         builder.Config.RegexTimeoutCallback = timeout =>
         {
-            WafLog.RegexTimedOut(errorLog, timeout.RuleId, timeout.Variable, timeout.ValueLength, timeout.Timeout.TotalMilliseconds);
-            metrics?.RegexTimeout(timeout.RuleId);
+            if (timeout.CountedAsMatch)
+            {
+                WafLog.RegexTimedOut(errorLog, timeout.RuleId, timeout.Variable, timeout.ValueLength, timeout.Timeout.TotalMilliseconds);
+            }
+            else
+            {
+                WafLog.RegexTimedOutNoMatch(errorLog, timeout.RuleId, timeout.Variable, timeout.ValueLength, timeout.Timeout.TotalMilliseconds);
+            }
+
+            metrics?.RegexTimeout(timeout.RuleId, timeout.CountedAsMatch);
         };
         if (metrics is not null)
         {
@@ -301,8 +310,11 @@ internal static partial class WafLog
     [LoggerMessage(EventId = 17, Level = LogLevel.Warning, Message = "Pondhawk WAF services are registered but the middleware is not: requests are NOT inspected. Call app.UsePondhawkWaf().")]
     public static partial void MiddlewareMissing(ILogger logger);
 
-    [LoggerMessage(EventId = 19, Level = LogLevel.Warning, Message = "Pondhawk WAF regex of rule {RuleId} ran out of time ({TimeoutMs} ms) on {Variable} ({ValueLength} chars) and counts as a match. If the request was legitimate, raise WafOptions.RegexTimeout or use RegexEngine.NonBacktracking.")]
+    [LoggerMessage(EventId = 19, Level = LogLevel.Warning, Message = "Pondhawk WAF regex of rule {RuleId} ran out of time ({TimeoutMs} ms) on {Variable} ({ValueLength} chars) and counts as a match. If the request was legitimate, raise WafOptions.RegexTimeout, set WafOptions.RegexTimeoutAction to NoMatch, or use RegexEngine.NonBacktracking.")]
     public static partial void RegexTimedOut(ILogger logger, int ruleId, string variable, int valueLength, double timeoutMs);
+
+    [LoggerMessage(EventId = 19, EventName = "RegexTimedOut", Level = LogLevel.Warning, Message = "Pondhawk WAF regex of rule {RuleId} ran out of time ({TimeoutMs} ms) on {Variable} ({ValueLength} chars) and does not count as a match (RegexTimeoutAction NoMatch): the rule did not inspect this value.")]
+    public static partial void RegexTimedOutNoMatch(ILogger logger, int ruleId, string variable, int valueLength, double timeoutMs);
 
     [LoggerMessage(EventId = 18, Level = LogLevel.Warning, Message = "Pondhawk WAF rule engine is Off: requests are NOT inspected, logged or blocked. Set WafOptions.RuleEngine = RuleEngineMode.DetectionOnly or RuleEngineMode.On to inspect.")]
     public static partial void Off(ILogger logger);

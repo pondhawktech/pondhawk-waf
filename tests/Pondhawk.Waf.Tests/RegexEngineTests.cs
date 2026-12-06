@@ -70,6 +70,40 @@ public sealed class RegexEngineTests
         }
     }
 
+    [Theory]
+    [InlineData("@rx")]
+    [InlineData("!@rx")]
+    public void WithNoMatchATimeoutDoesNotFireTheRule(string op)
+    {
+        // #35: a legitimate large value must be able to pass. Negated or not, the rule does not fire on that value.
+        var reported = new List<RegexTimeout>();
+        var builder = new WafBuilder { RegexEngine = RegexEngine.Backtracking };
+        builder.Config.RegexTimeoutAction = RegexTimeoutAction.NoMatch;
+        builder.Config.RegexTimeoutCallback = reported.Add;
+        builder.AddDirectives($"""
+            SecRuleEngine On
+            SecRule ARGS:q "{op} ^(?:a|aa)+$" "id:1,phase:1,deny,status:403,log"
+            """);
+        var waf = builder.Build();
+        using var tx = Request(waf, "/?q=" + new string('a', 40) + "!");
+        Assert.Null(tx.ProcessRequestHeaders());
+        Assert.DoesNotContain(tx.MatchedRules, m => m.Rule.Id == 1);
+        var timeout = Assert.Single(reported);
+        Assert.False(timeout.CountedAsMatch);
+        Assert.Equal(1, waf.RegexTimeouts);
+    }
+
+    [Fact]
+    public void ByDefaultATimeoutCountsAsAMatch()
+    {
+        Assert.Equal(RegexTimeoutAction.Match, new WafConfig().RegexTimeoutAction);
+        Assert.Equal(RegexTimeoutAction.Match, new Pondhawk.Waf.AspNetCore.WafOptions().RegexTimeoutAction);
+        var waf = Pondhawk.Waf.AspNetCore.WafServiceCollectionExtensions.CreateEngine(
+            new Pondhawk.Waf.AspNetCore.WafOptions { UseCoreRuleSet = false, WarmUp = false, RegexTimeoutAction = RegexTimeoutAction.NoMatch },
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        Assert.Equal(RegexTimeoutAction.NoMatch, waf.Config.RegexTimeoutAction);
+    }
+
     [Fact]
     public void AFirstMatchThatTimesOutIsRetried()
     {

@@ -54,8 +54,14 @@ public sealed class WafConfig
     public Action<MatchedRule>? ErrorCallback { get; set; }
 
     /// <summary>
-    /// Called for every @rx match that ran out of time (see <see cref="WafEngine.RegexTimeouts"/>). The match counts as
-    /// a match; its rule is logged as usual, with the inspected value as TX:0.
+    /// What an @rx match that runs out of time counts as. Default <see cref="Waf.RegexTimeoutAction.Match"/>: a slow
+    /// input cannot pass a rule.
+    /// </summary>
+    public RegexTimeoutAction RegexTimeoutAction { get; set; }
+
+    /// <summary>
+    /// Called for every @rx match that ran out of time (see <see cref="WafEngine.RegexTimeouts"/>). Counted as a match
+    /// (<see cref="RegexTimeoutAction"/>), its rule is logged as usual, with the inspected value as TX:0.
     /// </summary>
     public Action<RegexTimeout>? RegexTimeoutCallback { get; set; }
 

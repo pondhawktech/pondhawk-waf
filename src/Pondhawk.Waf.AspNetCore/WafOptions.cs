@@ -70,6 +70,15 @@ public sealed class WafOptions
     /// </summary>
     public TimeSpan? RegexTimeout { get; set; }
 
+    /// <summary>
+    /// What a backtracking match that runs out of time counts as. Default <see cref="Waf.RegexTimeoutAction.Match"/>: a
+    /// slow input cannot pass a rule, but a legitimate large value (a long text or base64 field) can be blocked.
+    /// <see cref="Waf.RegexTimeoutAction.NoMatch"/>: that rule does not fire on that value, so a legitimate large value
+    /// passes, and so can an attack padded to run out of time. Either way each timeout logs a warning (event 19) and
+    /// counts in pondhawk.waf.regex_timeouts. See the README, "Memory".
+    /// </summary>
+    public RegexTimeoutAction RegexTimeoutAction { get; set; }
+
     /// <summary>Returns the effective settings: the profile with the options above applied. Validates them.</summary>
     public WafSettings Resolve()
     {
