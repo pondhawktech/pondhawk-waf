@@ -256,7 +256,8 @@ options.DirectivesAfterRules = """
 ```
 
 Use ids 10000-99999 for your own rules. The WAF generates ids 900000, 900001, 900002, 900110 and 10000000 and up:
-set the paranoia level and thresholds with options, not with `SecAction`.
+set the paranoia level and thresholds with options, not with `SecAction` as the CRS documentation shows. A rule that
+reuses one of these ids fails the configuration with the option to set instead.
 
 ### Application plugins
 
@@ -386,6 +387,7 @@ options.RuleFiles.Add("/etc/myapp/rules.conf");
 | `RegexEngine` | `NonBacktracking` | `NonBacktracking`: linear-time matching, about 535 MB. `Backtracking`: about 65 MB, a timeout per match ([Memory](#memory)) |
 | `RegexTimeout` | 250 ms | Timeout of one backtracking match (`"00:00:00.5"` in JSON) |
 | `RegexTimeoutAction` | `Match` | What a backtracking match that runs out of time counts as: `Match` (fail closed) or `NoMatch` (fail open) ([Memory](#memory)) |
+| `CompileRegexesAtLoad` | `true` | Build every regex in the background at load. `false`: build each on its first use; lowers typical memory, not the most ([Memory](#memory)) |
 | `WarmUp` | `true` | After the regexes are built, run synthetic requests in the background, so the first real requests do not pay for building DFA states |
 | `HoldResponsesInDetectionOnly` | `false` | In DetectionOnly, hold inspected responses as `On` does, instead of streaming them and inspecting a copy |
 | `ReloadOnChange` | `true` | Rebuild the engine when bound configuration changes ([reload](#settings-from-appsettingsjson)) |
@@ -573,6 +575,28 @@ compiling, so the first requests are not blocked; they can be slower until `WafE
 ```json
 { "Pondhawk": { "Waf": { "RegexEngine": "Backtracking" } } }
 ```
+
+To lower the memory of `NonBacktracking`:
+
+- **Remove rules you do not need.** Only the regexes of the rules the engine keeps are built. For example,
+  `RemoveRulesByTag("paranoia-level/3")` and `"paranoia-level/4"` when you never raise the paranoia level, or
+  `RemoveRulesByTag("language-php")` on a host with no PHP. Weigh each removal: it is protection you give up. Run
+  `dotnet run -c Release --project benchmarks/Pondhawk.Waf.Benchmarks -- regexes` to see the memory of each pattern
+  and its rules. The largest are the Unix command injection rules (932xxx).
+- **Build each regex on its first use** with `CompileRegexesAtLoad = false`. A regex that traffic never reaches takes
+  no memory. The first request that reaches a regex waits for it to build (up to about 250 ms).
+
+Measured with `Balanced` (benchmark scenario `memory`):
+
+| | Managed memory |
+|---|---|
+| `CompileRegexesAtLoad = true` (default) | about 535 MB |
+| `false`, after `WarmUp` and normal traffic | about 320 MB |
+| `false`, after scanner-like attacks | about 360 MB |
+| `false`, every regex at paranoia level 1 and 2 built | about 510 MB |
+
+`CompileRegexesAtLoad = false` lowers typical memory, not the most: requests that reach every rule build every regex
+of those rules. Size the host for the last row, or remove rules.
 
 ## More
 
