@@ -550,8 +550,8 @@ their regexes, so a reload or a second engine adds about 45 MB, not the regexes 
 
 Use `Backtracking` on small hosts (2 GB or less). The trade-off: a crafted input can make one match run until the
 timeout. A rule over many arguments can then cost seconds of CPU for one request; keep `ArgumentsLimit` and
-`RequestBodyNoFilesLimit` low and rate-limit clients. By default a match that times out counts as a match, so a slow input
-cannot pass a rule: `On` blocks the request and `DetectionOnly` logs it. Each timeout logs a warning (event 19, category
+`RequestBodyNoFilesLimit` low and rate-limit clients. By default a match that times out counts as a match, so a slow
+input cannot pass a rule: `On` blocks the request and `DetectionOnly` logs it. Each timeout logs a warning (event 19, category
 `Pondhawk.Waf.Rules`) with the rule id, the variable and the value length, and counts in `pondhawk.waf.regex_timeouts`.
 On normal traffic both stay at 0; if a legitimate request times out, raise `RegexTimeout`. Both engines pass the full
 CRS regression suite without a timeout.
