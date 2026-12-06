@@ -16,6 +16,8 @@ public sealed class BodyProcessorException(string message) : Exception(message);
 /// <summary>Built-in request body processors: URLENCODED, MULTIPART, JSON, XML, RAW.</summary>
 public static class BodyProcessor
 {
+    private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+
     /// <summary>Runs the named processor. Returns false for an unknown processor name.</summary>
     public static bool TryProcessRequest(string name, ReadOnlyMemory<byte> body, Transaction tx, BodyProcessorOptions options)
     {
@@ -239,7 +241,12 @@ public static class BodyProcessor
                         {
                             while (reader.MoveToNextAttribute())
                             {
-                                attributes.Add(ByteString.FromUtf16(reader.Value));
+                                // As libxml2's //@* in ModSecurity (#23): namespace declarations (xmlns, xmlns:x) are
+                                // not attributes. Coraza includes them.
+                                if (reader.NamespaceURI != XmlnsNamespace)
+                                {
+                                    attributes.Add(ByteString.FromUtf16(reader.Value));
+                                }
                             }
 
                             reader.MoveToElement();
