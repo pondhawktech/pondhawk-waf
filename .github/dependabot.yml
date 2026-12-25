@@ -23,6 +23,15 @@ updates:
       - dependency-name: "System.*"
         update-types: ["version-update:semver-major"]
 
+  # Go: the libinjection-go oracle of the differential fuzzer. Its fixes are the port's to-do list:
+  # port each into Pondhawk.Waf.LibInjection in the same PR as the bump.
+  - package-ecosystem: gomod
+    directory: /tests/Pondhawk.Waf.LibInjection.Fuzz/oracle
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   # GitHub Actions: the workflows pin full commit SHAs, so updates come only from here.
   # One grouped PR a week, major updates included.
   - package-ecosystem: github-actions

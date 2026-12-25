@@ -173,7 +173,34 @@ internal static class XssHelpers
     }
 
     /// <summary>
-    /// Decodes one byte or HTML numeric entity at the start of <paramref name="s"/>.
+    /// Decodes the named entities that produce characters browsers strip from URLs (WHATWG URL
+    /// parsing): <c>&amp;Tab;</c> and <c>&amp;NewLine;</c>. Leaving them encoded would let
+    /// <c>ja&amp;Tab;vascript:</c> bypass <see cref="IsBlackUrl"/>. They match case-sensitively and
+    /// only with the trailing ';', as in the WHATWG entity table: browsers do not decode
+    /// <c>&amp;tab;</c> or <c>&amp;Tab</c>. Returns the character, and sets <paramref name="consumed"/>
+    /// to the bytes consumed, or to 0 when <paramref name="s"/> starts with neither.
+    /// </summary>
+    /// <remarks>Port of libinjection-go v0.3.7 decodeStrippedEntity (GHSA-3xx6-w25q-cx8h).</remarks>
+    private static int DecodeStrippedEntity(ReadOnlySpan<byte> s, out int consumed)
+    {
+        if (s.StartsWith("&Tab;"u8))
+        {
+            consumed = 5;
+            return '\t';
+        }
+
+        if (s.StartsWith("&NewLine;"u8))
+        {
+            consumed = 9;
+            return '\n';
+        }
+
+        consumed = 0;
+        return 0;
+    }
+
+    /// <summary>
+    /// Decodes one byte, HTML numeric entity, <c>&amp;Tab;</c> or <c>&amp;NewLine;</c> at the start of <paramref name="s"/>.
     /// Returns the value (<see cref="ByteEof"/> for empty input) and the bytes consumed.
     /// </summary>
     public static int HtmlDecodeByteAt(ReadOnlySpan<byte> s, out int consumed)
@@ -195,6 +222,12 @@ internal static class XssHelpers
 
         if (s[1] != '#' || length < 3)
         {
+            int stripped = DecodeStrippedEntity(s, out consumed);
+            if (consumed > 0)
+            {
+                return stripped;
+            }
+
             // normally this would be for named entities
             // but for this case we don't actually care
             consumed = 1;
@@ -294,7 +327,9 @@ internal static class XssHelpers
 
     /// <summary>
     /// Does an HTML-encoded byte string <paramref name="b"/> start with the upper-case ASCII
-    /// <paramref name="a"/>, case-insensitive? Ignores leading whitespace/control chars and embedded NUL and LF.
+    /// <paramref name="a"/>, case-insensitive? Ignores leading whitespace/control chars, and embedded NUL,
+    /// TAB, LF and CR, since browsers strip TAB, LF and CR anywhere in a URL. Only used for URL scheme
+    /// prefixes (see <see cref="IsBlackUrl"/>).
     /// </summary>
     public static bool HtmlEncodeStartsWith(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
     {
@@ -305,6 +340,12 @@ internal static class XssHelpers
 
         while (length > 0)
         {
+            if (ai >= a.Length)
+            {
+                // already matched the full prefix
+                return true;
+            }
+
             int cb = HtmlDecodeByteAt(b[pos..], out int consumed);
             pos += consumed;
             length -= consumed;
@@ -317,11 +358,17 @@ internal static class XssHelpers
 
             first = false;
 
-            if (cb == 0 || cb == 10)
+            if (cb is 0 or 9 or 10 or 13)
             {
-                // always ignore null characters in user input
-                // always ignore vertical tab characters in user input
+                // ignore nulls; browsers strip TAB, LF and CR anywhere in a URL
                 continue;
+            }
+
+            if (cb > 255)
+            {
+                // A reference above 0xFF is no ASCII letter. C truncates it to a
+                // char (&#330; -> 'J'); do not do that here.
+                return false;
             }
 
             if (cb is >= 'a' and <= 'z')
@@ -329,16 +376,7 @@ internal static class XssHelpers
                 cb -= 0x20;
             }
 
-            // Mask to 8 bits to match C's implicit char truncation behavior.
-            byte ch = (byte)(cb & 0xFF);
-
-            if (ai >= a.Length)
-            {
-                // already matched the full prefix
-                return true;
-            }
-
-            if (ch != a[ai])
+            if (cb != a[ai])
             {
                 return false;
             }

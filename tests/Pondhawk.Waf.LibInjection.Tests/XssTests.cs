@@ -116,6 +116,12 @@ public class XssTests
     [InlineData("a", 'a', 1)]
     [InlineData("&", '&', 1)]
     [InlineData("&a", '&', 1)]
+    [InlineData("&Tab;x", '\t', 5)]
+    [InlineData("&NewLine;x", '\n', 9)]
+    [InlineData("&Tabx", '&', 1)]
+    [InlineData("&tab;", '&', 1)]
+    [InlineData("&Tab", '&', 1)]
+    [InlineData("&amp;", '&', 1)]
     [InlineData("&#", '&', 1)]
     [InlineData("&#a", '&', 1)]
     [InlineData("&#5", 5, 3)]
@@ -164,9 +170,69 @@ public class XssTests
     [InlineData("DATA", "d\0ata:", true)]
     [InlineData("DATA", "d\nata:", true)]
     [InlineData("DATA", "dat", false)]
+    [InlineData("JAVA", "ja\tva", true)]
+    [InlineData("JAVA", "ja\rva", true)]
+    [InlineData("JAVA", "ja&Tab;va", true)]
+    [InlineData("JAVA", "ja&NewLine;va", true)]
+    [InlineData("JAVA", " \n&#9;ja&#9;va", true)]
+    [InlineData("JAVA", "java\t", true)]
+    [InlineData("JAVA", "java&#330;", true)]
+    [InlineData("JAVA", "&#330;ava", false)]
+    [InlineData("JAVA", "ja\vva", false)]
+    [InlineData("JAVA", "", false)]
     public void HtmlEncodeStartsWith(string prefix, string input, bool want)
     {
         Assert.Equal(want, XssHelpers.HtmlEncodeStartsWith(TestSupport.Bytes(prefix), TestSupport.Bytes(input)));
+    }
+
+    // xss_url_whitespace_test.go: TestIsXSSURLWhitespace (GHSA-3xx6-w25q-cx8h).
+    // Browsers strip TAB, LF and CR anywhere in a URL (WHATWG URL parsing), so
+    // they must not hide a dangerous scheme from IsBlackUrl.
+    [Theory]
+    [InlineData("<a href=\"ja\tvascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja\rvascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&#9;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&#x09;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&#13;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&#10;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&Tab;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&NewLine;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"&Tab;javascript:alert(1)\">x</a>")]
+    [InlineData("<a href='&NewLine;javascript:alert(1)'>Click Me</a>")]
+    [InlineData("<form action=\"ja\tvascript:alert(1)\">")]
+    [InlineData("<button formaction=\"ja&#9;vascript:alert(1)\">x</button>")]
+    [InlineData("<a href=\"vb&#9;script:x\">x</a>")]
+    [InlineData("<a href=\"da&#9;ta:text/html,x\">x</a>")]
+    [InlineData("<a href=\"vb&NewLine;script:x\">x</a>")]
+    [InlineData("<a href=\"view-so&Tab;urce:http://x\">x</a>")]
+    [InlineData("<a href=\"ja&Tab;&Tab;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&#9;&#0;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href='ja&Tab;vascript:alert(1)'>x</a>")]
+    [InlineData("<a href=ja&Tab;vascript:alert(1)>x</a>")]
+    [InlineData("<a href=\"java&#330;\">x</a>")]
+    [InlineData("<a href=\"data&#x1004A;:\">x</a>")]
+    [InlineData("<a href=\"vbscript&#x100;\">x</a>")]
+    [InlineData("<a href=\"java\t\">x</a>")]
+    [InlineData("<a href=\"view-so\t&#9;urce:http://x\">x</a>")]
+    [InlineData("<a href=`ja&Tab;vascript:alert(1)`>x</a>")]
+    public void UrlSchemeWithStrippedWhitespaceIsXss(string input)
+    {
+        Assert.True(LibInjection.IsXss(input));
+    }
+
+    [Theory]
+    [InlineData("<a href=\"http://ex&#9;ample.com/&Tab;\">x</a>")]
+    [InlineData("<a href=\"ja&tab;vascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&Tabvascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja\vvascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"&#330;avascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ja&Tab")]
+    [InlineData("<a href=\"ja&NewLin")]
+    [InlineData("<a href=\"ja&NewLinvascript:alert(1)\">x</a>")]
+    [InlineData("<a href=\"ht&Tab;tp://x\">x</a>")]
+    public void UrlWithoutDangerousSchemeIsNotXss(string input)
+    {
+        Assert.False(LibInjection.IsXss(input));
     }
 
     [Theory]

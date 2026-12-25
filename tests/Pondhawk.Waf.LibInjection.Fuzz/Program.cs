@@ -193,13 +193,20 @@ internal sealed class Oracle : IDisposable
 
     public Verdict[] Query(IReadOnlyList<string> inputs)
     {
-        // Output is about 10 bytes per input, so a batch fits the pipe buffer: write all, then read all.
-        foreach (var input in inputs)
+        // Write on another thread while this one reads. Writing the whole batch first deadlocks when the batch's
+        // verdicts (about 10 bytes each) overfill the oracle's stdout pipe: the oracle blocks writing, stops reading,
+        // and the writer blocks. A pipe is 64 KiB by default, but Linux makes new pipes 8 KiB once a user's pipes
+        // pass fs.pipe-user-pages-soft.
+        var writer = Task.Run(() =>
         {
-            _process.StandardInput.WriteLine(Convert.ToHexString(Bytes(input)));
-        }
+            foreach (var input in inputs)
+            {
+                _process.StandardInput.WriteLine(Convert.ToHexString(Bytes(input)));
+            }
 
-        _process.StandardInput.Flush();
+            _process.StandardInput.Flush();
+        });
+
         var verdicts = new Verdict[inputs.Count];
         for (int i = 0; i < verdicts.Length; i++)
         {
@@ -214,6 +221,8 @@ internal sealed class Oracle : IDisposable
             verdicts[i] = new Verdict(parts[0] == "1", parts[1], parts[2] == "1");
         }
 
+        // Every verdict is in, so the writer is done; this surfaces a write error.
+        writer.GetAwaiter().GetResult();
         return verdicts;
     }
 
